@@ -101,6 +101,10 @@ h2::after{background:#c39943}
 .ficha button{display:block;margin:1.2rem 0 .5rem;padding:.8rem 1.4rem}
 #nuevos .ficha{max-width:640px}
 .ficha .acepto{font-weight:400;font-size:.9rem}.ficha .acepto input{display:inline;width:auto;margin:0 .4rem 0 0}.ficha small{display:block}
+body.adm>*:not(#panel):not(script){display:none!important}
+#panel{max-width:760px;margin:auto}
+#olvido{display:block;background:none;color:var(--ink);text-decoration:underline;padding:.4rem 0}
+#guardar{position:fixed;z-index:30;right:1rem;bottom:calc(1rem + env(safe-area-inset-bottom,0px));padding:1rem 1.6rem;box-shadow:0 6px 20px #0006}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -120,9 +124,10 @@ h2::after{background:#c39943}
 </header>
 
 <section id="panel" hidden>
+<p><button type="button" id="volver">← Volver a la página</button></p>
 <h2>Panel de administración</h2>
 <p id="estado" role="status"></p>
-<form id="login" class="card ficha"><h3>Iniciar sesión</h3><label>Correo<input id="correo" type="email" autocomplete="username" required></label><label>Contraseña<input id="clave" type="password" autocomplete="current-password" required></label><button>Entrar</button></form>
+<form id="login" class="card ficha"><h3>Iniciar sesión</h3><label>Correo<input id="correo" type="email" autocomplete="username" required></label><label>Contraseña<input id="clave" type="password" autocomplete="current-password" required></label><button>Entrar</button><button type="button" id="olvido">¿Olvidaste tu contraseña?</button></form>
 <div id="herr" hidden>
 <div class="card"><h3>Nueva publicación</h3>
 <label>Tipo<select id="tipo"><option value="evento">Evento</option><option value="articulo">Artículo del blog</option><option value="foto">Foto</option></select></label>
@@ -132,6 +137,7 @@ h2::after{background:#c39943}
 <label>Foto<input id="foto" type="file" accept="image/*"></label>
 <button id="publicar">Publicar</button></div>
 <p style="margin-top:1rem"><button id="editar">Editar textos de la página</button></p>
+<div class="card" style="margin-top:1rem"><h3>Mis publicaciones</h3><div id="mias"></div></div>
 <div class="card" style="margin-top:1rem"><h3>Registros recibidos</h3><p><button id="csv" type="button">Descargar lista</button> <button id="salir" type="button">Cerrar sesión</button></p><div id="registros"></div></div>
 </div>
 </section>
@@ -209,6 +215,7 @@ h2::after{background:#c39943}
 </div>
 </section>
 <footer>Iglesia Capernaúm. Todos son bienvenidos.</footer>
+<button type="button" id="guardar" hidden>Guardar textos</button>
 <script>
 const hoy=new Date().toLocaleDateString('en-CA');
 document.querySelectorAll('#agenda .evento').forEach(e=>{if(e.dataset.f<hoy){e.classList.add('pasado');e.querySelector('p').append(' (ya se realizó)')}});
@@ -222,7 +229,9 @@ const el=(t,txt,cls)=>{const e=document.createElement(t);if(txt)e.textContent=tx
 const estado=t=>$('estado').textContent=t;
 const fallo=()=>estado('No se pudo completar. Revisa la conexión y las reglas de Firebase.');
 const borrar=(col,id)=>{const b=el('button','Eliminar');b.type='button';let seguro=false;b.onclick=()=>{if(!seguro){seguro=true;b.textContent='Toca otra vez para eliminar';return}db.collection(col).doc(id).delete().catch(fallo)};return b};
-$('entrar').onclick=()=>{$('panel').hidden=!$('panel').hidden;if(!$('panel').hidden)$('panel').scrollIntoView()};
+let y=0;
+const abrir=v=>{if(v)y=scrollY;$('panel').hidden=!v;document.body.classList.toggle('adm',v);scrollTo({top:v?0:y,behavior:'instant'})};
+$('entrar').onclick=()=>abrir(true);$('volver').onclick=()=>abrir(false);
 try{
  firebase.initializeApp({apiKey:"AIzaSyAiPCuhWNCrqgsNLVAFIs51w00Ol9cQkZ8",authDomain:"capernum-d22ba.firebaseapp.com",projectId:"capernum-d22ba",storageBucket:"capernum-d22ba.firebasestorage.app",messagingSenderId:"439360237562",appId:"1:439360237562:web:40519b901be99e44df7e43"});
  db=firebase.firestore();auth=firebase.auth();
@@ -245,9 +254,11 @@ function pintar(){
    a.append(el('h3',x.titulo));
    if(x.fecha&&tipo==='evento')a.append(el('p',new Date(x.fecha+'T12:00').toLocaleDateString('es-EC',{dateStyle:'long'})));
    if(x.texto)a.append(el('p',x.texto,'txt'));
-   if(admin)a.append(borrar('publicaciones',x.id));return a}));
+   return a}));
   const ej=$('ej-'+tipo);if(ej)ej.hidden=lista.length>0;
  }
+ const nombres={evento:'Evento',articulo:'Artículo',foto:'Foto'};
+ $('mias').replaceChildren(...(!admin?[]:docs.length?docs.map(x=>{const d=el('div','','evento'),c=el('div');c.append(el('p',(nombres[x.tipo]||'')+': '+x.titulo),borrar('publicaciones',x.id));d.append(c);return d}):[el('p','Aún no hay publicaciones.')]));
 }
 db.collection('publicaciones').onSnapshot(s=>{docs=s.docs.map(d=>({id:d.id,...d.data()}));pintar()},()=>{});
 db.doc('sitio/textos').onSnapshot(s=>{if(!editando&&s.exists){const t=s.data();campos.forEach((c,i)=>{if(t['c'+i]!=null)c.textContent=t['c'+i]})}},()=>{});
@@ -279,9 +290,13 @@ $('publicar').onclick=async()=>{
  try{await db.collection('publicaciones').add({tipo,titulo,foto:f?await reducir(f):'',fecha:$('fecha').value,texto:$('texto').value.trim(),creado:Date.now()});
   ['titulo','fecha','texto','foto'].forEach(i=>$(i).value='');estado('Publicado.')}catch(e){estado('No se pudo publicar. '+(e.message||''))}
  $('publicar').disabled=false};
-$('editar').onclick=async()=>{
- if(!editando){editando=true;campos.forEach(c=>c.contentEditable=true);$('editar').textContent='Guardar textos';estado('Toca un texto marcado, cámbialo y vuelve aquí para guardar.');return}
- try{await db.doc('sitio/textos').set(Object.fromEntries(campos.map((c,i)=>['c'+i,c.innerText])));editando=false;campos.forEach(c=>c.contentEditable=false);$('editar').textContent='Editar textos de la página';estado('Textos guardados.')}catch(e){fallo()}};
+$('editar').onclick=()=>{editando=true;campos.forEach(c=>c.contentEditable=true);abrir(false);scrollTo(0,0);$('guardar').hidden=false};
+$('guardar').onclick=async()=>{const g=$('guardar');g.textContent='Guardando…';
+ try{await db.doc('sitio/textos').set(Object.fromEntries(campos.map((c,i)=>['c'+i,c.innerText])));editando=false;campos.forEach(c=>c.contentEditable=false);g.hidden=true;g.textContent='Guardar textos';abrir(true);estado('Textos guardados.')}catch(e){g.textContent='No se guardó. Toca para reintentar'}};
+$('olvido').onclick=async()=>{const c=$('correo').value.trim();
+ if(!c){estado('Escribe tu correo y vuelve a tocar el botón.');$('correo').focus();return}
+ try{auth.languageCode='es';await auth.sendPasswordResetEmail(c);estado('Si el correo está registrado, recibirás un enlace para crear una nueva contraseña. Revisa también la carpeta de spam.')}
+ catch(x){estado('No se pudo enviar. Revisa que el correo esté bien escrito y tu conexión.')}};
 })();
 </script>
 <script>
